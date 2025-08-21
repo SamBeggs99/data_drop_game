@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Data Drop — Floaty Classification Game</title>
+  <style>
+    :root {
+      --bg: #0f172a;          /* slate-900 */
+      --panel: #111827ee;     /* gray-900 */
+      --card: #1f2937;        /* gray-800 */
+      --muted: #94a3b8;       /* slate-400 */
+      --text: #e5e7eb;        /* gray-200 */
+      --accent: #38bdf8;      /* sky-400 */
+      --good: #22c55e;        /* green-500 */
+      --bad: #ef4444;         /* red-500 */
+      --public: #10b981;      /* emerald-500 */
+      --internal: #f59e0b;    /* amber-500 */
+      --restricted: #ef4444;  /* red-500 */
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica Neue, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      background: linear-gradient(135deg, #0b1220, #111827);
+      color: var(--text);
+    }
+    .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+    h1 { font-size: clamp(20px, 2.6vw, 32px); margin: 0; letter-spacing: .3px; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    button, .pill {
+      background: var(--panel); border: 1px solid #1f2937; color: var(--text);
+      padding: 10px 14px; border-radius: 999px; cursor: pointer; transition: transform .04s ease, background .2s ease;
+    }
+    button:hover { background: #1b2431; }
+    button:active { transform: translateY(1px); }
+    .pill { font-size: 12px; color: var(--muted); }
+
+    .progress { height: 10px; background: #0b1220; border: 1px solid #1f2937; border-radius: 999px; overflow: hidden; width: 240px; }
+    .progress > span { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #a78bfa); transition: width .25s ease; }
+
+    /* Floaty playfield */
+    .playfield { position: relative; height: 58vh; min-height: 360px; border: 1px solid #1f2937; border-radius: 16px; padding: 8px; background: radial-gradient(1200px 600px at 50% 10%, rgba(56,189,248,.06), transparent 60%), #0b1220aa; overflow: hidden; }
+
+    .card {
+      background: var(--card); border: 1px solid #263244; border-radius: 12px; padding: 12px 14px; min-width: 240px; min-height: 64px;
+      display: flex; gap: 10px; align-items: center; justify-content: space-between;
+      user-select: none; cursor: grab; position: absolute; /* key for floating */
+      box-shadow: 0 8px 24px rgba(0,0,0,.25);
+    }
+    .card[draggable="true"]:active { cursor: grabbing; }
+    .card .text { font-weight: 600; line-height: 1.2; }
+    .badge { font-size: 11px; color: var(--muted); border: 1px dashed #334155; padding: 4px 8px; border-radius: 999px; }
+
+    /* Floating animation */
+    .floaty { animation: drift var(--dur, 9s) ease-in-out infinite alternate, bob var(--bobdur, 6s) ease-in-out infinite; will-change: transform; }
+    @keyframes drift { from { transform: translate(var(--xFrom, 0), var(--yFrom, 0)) rotate(-1deg);} to { transform: translate(var(--xTo, 18px), var(--yTo, -14px)) rotate(1deg);} }
+    @keyframes bob   { 0% { filter: drop-shadow(0 8px 16px rgba(0,0,0,.25)); } 100% { filter: drop-shadow(0 14px 22px rgba(0,0,0,.33)); } }
+
+    /* Buckets bar attached to bottom */
+    .buckets-bar { position: sticky; bottom: 0; z-index: 5; margin-top: 14px; }
+    .buckets-row { display: grid; grid-template-columns: repeat(1, 1fr); gap: 12px; background: #0b1220aa; border: 1px solid #1f2937; border-radius: 16px; padding: 12px; }
+    @media (min-width: 980px) { .buckets-row { grid-template-columns: repeat(3, 1fr); } }
+
+    .bucket { background: #0f172a; border: 2px dashed #334155; border-radius: 16px; padding: 14px; min-height: 140px; display: flex; flex-direction: column; gap: 10px; transition: border-color .15s ease, background .15s ease; }
+    .bucket-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .bucket h3 { margin: 0; font-size: 16px; letter-spacing: .2px; }
+    .bucket .count { font-size: 12px; color: var(--muted); }
+    .bucket-items { display: grid; gap: 8px; grid-auto-rows: minmax(56px, auto); }
+
+    .bucket.public { --bucket: var(--public); }
+    .bucket.internal { --bucket: var(--internal); }
+    .bucket.restricted { --bucket: var(--restricted); }
+    .bucket.dragover { border-color: var(--bucket); background: rgba(56, 189, 248, .05); }
+    .tag { font-size: 11px; color: #0b1220; background: var(--bucket); padding: 4px 8px; border-radius: 999px; font-weight: 700; }
+
+    .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #111827; border: 1px solid #263244; padding: 10px 14px; border-radius: 12px; color: var(--text); display: none; }
+    .toast.show { display: block; animation: fade .2s ease; }
+    @keyframes fade { from { opacity: .2; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,1px,1px); white-space: nowrap; border: 0; }
+
+    /* Wrong answer shake */
+    .shake { animation: shake .35s ease; }
+    @keyframes shake { 0% { transform: translateX(0) } 25% { transform: translateX(-6px) } 50% { transform: translateX(6px) } 75% { transform: translateX(-4px) } 100% { transform: translateX(0) } }
+
+    .footer { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>🧊 Data Drop — Sort information into the right bucket</h1>
+        <div class="pill" aria-live="polite">Drag the floating cards to <strong>Public</strong>, <strong>Private/Internal</strong>, or <strong>Restricted</strong>. Mistakes bounce back with an explanation.</div>
+      </div>
+      <div class="controls">
+        <div class="progress" aria-hidden="true"><span id="progress-bar"></span></div>
+        <button id="btn-reset" title="Restart game">↻ Reset</button>
+        <button id="btn-newset" title="Shuffle a new set">🎲 New Set</button>
+      </div>
+    </header>
+
+    <div class="playfield" id="playfield" aria-label="Floating cards area"></div>
+
+    <section class="buckets-bar" aria-labelledby="buckets-title">
+      <h2 id="buckets-title" class="sr-only">Drop Zones</h2>
+      <div class="buckets-row">
+        <div class="bucket public" data-category="Public" aria-label="Public bucket" tabindex="0">
+          <div class="bucket-header"><h3>Public</h3><span class="tag">Low risk</span></div>
+          <span class="count" id="count-Public">0</span>
+          <div class="bucket-items" id="bucket-Public"></div>
+        </div>
+        <div class="bucket internal" data-category="Private/Internal" aria-label="Private/Internal bucket" tabindex="0">
+          <div class="bucket-header"><h3>Private/Internal</h3><span class="tag">Internal use</span></div>
+          <span class="count" id="count-Private/Internal">0</span>
+          <div class="bucket-items" id="bucket-Private/Internal"></div>
+        </div>
+        <div class="bucket restricted" data-category="Restricted" aria-label="Restricted bucket" tabindex="0">
+          <div class="bucket-header"><h3>Restricted</h3><span class="tag">Sensitive</span></div>
+          <span class="count" id="count-Restricted">0</span>
+          <div class="bucket-items" id="bucket-Restricted"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="footer">
+      <div id="scoreline">0 / 0 sorted</div>
+      <div class="pill">Tip: Select a card and press 1 / 2 / 3 for Public / Private / Restricted.</div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    // ——— Configuration ———
+    const CATEGORIES = ["Public", "Private/Internal", "Restricted"]; // left to right
+
+    const BASE_ITEMS = [
+      // Public
+      { text: "Marketing Brochure", category: "Public", why: "Intended for external audiences and safe to share broadly." },
+      { text: "Public Website Content", category: "Public", why: "Published content approved for public consumption." },
+      { text: "Job Postings", category: "Public", why: "Designed to be shared openly with candidates." },
+      { text: "Press Releases", category: "Public", why: "Official statements released to the public and media." },
+
+      // Private/Internal
+      { text: "Internal Training Guide", category: "Private/Internal", why: "Useful internally; not approved for public distribution." },
+      { text: "Company Org Chart", category: "Private/Internal", why: "Reveals internal structure and contacts." },
+      { text: "IT Ticket Reports", category: "Private/Internal", why: "Operational data that doesn’t belong outside the company." },
+      { text: "Project Timeline", category: "Private/Internal", why: "Work-in-progress planning for internal stakeholders." },
+
+      // Restricted
+      { text: "NDA Contracts", category: "Restricted", why: "Contains legally binding confidential terms." },
+      { text: "Client Building Schematics", category: "Restricted", why: "Highly sensitive client information that could pose safety risks." },
+      { text: "Payroll Records", category: "Restricted", why: "Includes PII and financial details protected by law/policy." },
+      { text: "Source Code Repository", category: "Restricted", why: "Intellectual property and credentials may be present." },
+
+      // Extras
+      { text: "Incident Response Playbook", category: "Private/Internal", why: "Operational security details for staff only." },
+      { text: "Customer Support Transcript", category: "Private/Internal", why: "May include internal notes and non-public details." },
+      { text: "Vendor Security Questionnaire", category: "Restricted", why: "Contains detailed security posture and access info." },
+      { text: "Client Contract SOW", category: "Restricted", why: "Legal/financial terms tied to a specific client." },
+      { text: "Marketing Asset Library (Approved)", category: "Public", why: "Pre-approved materials for public campaigns." },
+      { text: "Draft Financial Forecast", category: "Restricted", why: "Material non-public information (MNPI)." },
+      { text: "Employee Performance Review", category: "Restricted", why: "Contains personal data and evaluations." },
+      { text: "All-Hands Slide Deck (Internal)", category: "Private/Internal", why: "Internal strategy content not intended for the public." },
+    ];
+
+    // ——— State ———
+    let items = [];
+    let total = 0;
+    let correct = 0;
+
+    const $play = document.getElementById('playfield');
+    const $toast = document.getElementById('toast');
+    const $progress = document.getElementById('progress-bar');
+    const $scoreline = document.getElementById('scoreline');
+
+    function shuffle(arr){
+      for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]]; }
+      return arr;
+    }
+
+    function newSet(count = 12) {
+      const pool = [...BASE_ITEMS];
+      shuffle(pool);
+      items = pool.slice(0, count).map((it, idx) => ({ id: 'card-'+idx+'-'+Date.now(), ...it }));
+      total = items.length; correct = 0;
+      renderFloating();
+      updateScore();
+      updateProgress();
+      clearBuckets();
+      announce(`New round loaded with ${total} cards.`);
+    }
+
+    function clearBuckets(){
+      CATEGORIES.forEach(cat => {
+        document.getElementById('bucket-'+cat).innerHTML = '';
+        setCount(cat, 0);
+      });
+    }
+
+    function renderFloating(){
+      $play.innerHTML = '';
+      const rect = $play.getBoundingClientRect();
+      items.forEach(item => {
+        const el = makeCard(item);
+        // random starting position within playfield bounds
+        const w = 260, h = 72; // approx card size
+        const x = Math.max(6, Math.random() * (rect.width - w - 12));
+        const y = Math.max(6, Math.random() * (rect.height - h - 12));
+        el.style.left = x + 'px';
+        el.style.top  = y + 'px';
+        // random gentle drift values and timing
+        el.classList.add('floaty');
+        el.style.setProperty('--xFrom', (Math.random()*-10) + 'px');
+        el.style.setProperty('--yFrom', (Math.random()*10) + 'px');
+        el.style.setProperty('--xTo',   (6 + Math.random()*24) + 'px');
+        el.style.setProperty('--yTo',   (-6 - Math.random()*18) + 'px');
+        el.style.setProperty('--dur',   (7 + Math.random()*6) + 's');
+        el.style.setProperty('--bobdur',(4 + Math.random()*4) + 's');
+        $play.appendChild(el);
+      });
+    }
+
+    function makeCard(item){
+      const el = document.createElement('div');
+      el.className = 'card';
+      el.setAttribute('draggable', 'true');
+      el.setAttribute('role', 'button');
+      el.setAttribute('aria-label', `${item.text}. Drag to a bucket or press 1 for Public, 2 for Private/Internal, 3 for Restricted.`);
+      el.id = item.id;
+      el.dataset.category = item.category;
+      el.dataset.why = item.why;
+      el.innerHTML = `
+        <span class="text">${item.text}</span>
+        <span class="badge">Drag me</span>
+      `;
+      el.addEventListener('dragstart', (e)=>{ onDragStart(e); el.classList.remove('floaty'); });
+      el.addEventListener('dragend', ()=>{ if(el.getAttribute('draggable')==='true'){ el.classList.add('floaty'); } });
+      el.addEventListener('keydown', (e)=>onCardKey(e, el));
+      el.tabIndex = 0;
+      return el;
+    }
+
+    function onCardKey(e, el){
+      if(['1','2','3'].includes(e.key)){
+        const targetCat = CATEGORIES[parseInt(e.key,10)-1];
+        dropIntoBucket(el, targetCat);
+      }
+    }
+
+    function onDragStart(e){
+      e.dataTransfer.setData('text/plain', e.target.id);
+      e.dataTransfer.effectAllowed = 'move';
+    }
+
+    // Setup buckets
+    document.querySelectorAll('.bucket').forEach(b => {
+      b.addEventListener('dragover', (e)=>{ e.preventDefault(); e.currentTarget.classList.add('dragover'); });
+      b.addEventListener('dragleave', (e)=>{ e.currentTarget.classList.remove('dragover'); });
+      b.addEventListener('drop', (e)=>{
+        e.preventDefault();
+        e.currentTarget.classList.remove('dragover');
+        const id = e.dataTransfer.getData('text/plain');
+        const card = document.getElementById(id);
+        if(card) dropIntoBucket(card, e.currentTarget.dataset.category);
+      });
+    });
+
+    function dropIntoBucket(card, targetCategory){
+      const correctCat = card.dataset.category;
+      if(targetCategory === correctCat){
+        const bucketItems = document.getElementById('bucket-'+targetCategory);
+        bucketItems.appendChild(card);
+        card.setAttribute('draggable','false');
+        card.classList.remove('floaty');
+        card.style.position = 'relative';
+        card.style.left = 'auto';
+        card.style.top = 'auto';
+        card.querySelector('.badge').textContent = '✔ Correct';
+        card.style.borderColor = '#234';
+        correct++;
+        setCount(targetCategory, bucketItems.children.length);
+        updateScore();
+        updateProgress();
+        toast(`✅ Correct: ${card.querySelector('.text').textContent}`);
+        announce(`Correct. ${card.querySelector('.text').textContent} sorted to ${targetCategory}.`);
+        if(correct === total){
+          toast('🎉 All cards sorted! Great job.');
+          announce('All cards sorted. You finished the round.');
+        }
+      } else {
+        card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+        toast(`❌ Not quite. ${card.querySelector('.text').textContent} → ${correctCat}. ${card.dataset.why}`);
+        announce(`Incorrect. ${card.querySelector('.text').textContent} belongs in ${correctCat}.`);
+      }
+    }
+
+    function setCount(cat, n){
+      const el = document.getElementById('count-'+cat);
+      if(el) el.textContent = `${n} in bucket`;
+    }
+
+    function updateScore(){
+      $scoreline.textContent = `${correct} / ${total} sorted`;
+    }
+
+    function updateProgress(){
+      const pct = total ? Math.round((correct/total)*100) : 0;
+      $progress.style.width = pct + '%';
+    }
+
+    function toast(msg){
+      $toast.textContent = msg;
+      $toast.classList.add('show');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(()=> $toast.classList.remove('show'), 2600);
+    }
+
+    function announce(msg){ $toast.setAttribute('aria-live','polite'); }
+
+    // Controls
+    document.getElementById('btn-reset').addEventListener('click', ()=> newSet(total));
+    document.getElementById('btn-newset').addEventListener('click', ()=> newSet(12));
+
+    // Init
+    newSet(12);
+  </script>
+</body>
+</html>
